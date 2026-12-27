@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VibeCatcher — Neon Edition</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    body { background: #070b19; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100dvh; }
+    canvas { display: block; width: 100%; height: 100%; max-width: 520px; background: radial-gradient(circle at 50% 20%, #131c38 0%, #070b19 85%); }
+    #ui { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); width: 100%; max-width: 520px; padding: 0 22px; display: flex; justify-content: space-between; align-items: center; font-size: 18px; font-weight: 700; pointer-events: none; z-index: 10; }
+    .score-box { background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); padding: 6px 14px; border-radius: 12px; color: #38bdf8; letter-spacing: 0.5px; }
+    #lives { display: flex; gap: 6px; }
+    #overlay { position: fixed; inset: 0; background: rgba(7, 11, 25, 0.88); backdrop-filter: blur(6px); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 24px; z-index: 20; }
+    #overlay h1 { font-size: 32px; margin-bottom: 12px; background: linear-gradient(90deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    #overlay p { font-size: 15px; color: #94a3b8; margin-bottom: 28px; max-width: 300px; line-height: 1.5; }
+    button { background: linear-gradient(135deg, #38bdf8, #6366f1); color: #ffffff; border: none; padding: 15px 38px; font-size: 17px; font-weight: 700; border-radius: 14px; cursor: pointer; box-shadow: 0 0 25px rgba(56, 189, 248, 0.45); }
+    button:active { transform: scale(0.95); }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="score-box">СЧЁТ: <span id="score">0</span></div>
+    <div id="lives"></div>
+  </div>
+  <div id="overlay">
+    <h1 id="title">VIBE CATCHER</h1>
+    <p id="desc">Лови неоновые идеи и энергоблоки (+3), уворачивайся от красных вирусов!</p>
+    <button id="startBtn">ЗАПУСТИТЬ</button>
+  </div>
+  <canvas id="game"></canvas>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const overlay = document.getElementById('overlay');
+    const titleEl = document.getElementById('title');
+    const descEl = document.getElementById('desc');
+    const startBtn = document.getElementById('startBtn');
+    let width, height;
+    function resize() { width = canvas.width = Math.min(window.innerWidth, 520); height = canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize);
+    resize();
+    let score = 0, lives = 3, running = false, items = [], particles = [], spawnTimer = 0, speedMultiplier = 1;
+    const player = { x: width / 2, y: height - 95, w: 96, h: 16 };
+    function movePlayer(clientX) { const rect = canvas.getBoundingClientRect(); const x = clientX - rect.left; player.x = Math.max(player.w / 2 + 10, Math.min(width - player.w / 2 - 10, x)); }
+    canvas.addEventListener('touchmove', (e) => { if (e.touches.length > 0) movePlayer(e.touches[0].clientX); }, { passive: true });
+    canvas.addEventListener('touchstart', (e) => { if (e.touches.length > 0) movePlayer(e.touches[0].clientX); }, { passive: true });
+    canvas.addEventListener('mousemove', (e) => { if (running) movePlayer(e.clientX); });
+    function createParticles(x, y, color) { for (let i = 0; i < 12; i++) { particles.push({ x, y, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.5) * 7, life: 1, color }); } }
+    function drawBulb(x, y) { ctx.save(); ctx.translate(x, y); ctx.shadowColor = '#facc15'; ctx.shadowBlur = 16; ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -4, 12, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(6, 8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#94a3b8'; ctx.fillRect(-5, 9, 10, 5); ctx.restore(); }
+    function drawBolt(x, y) { ctx.save(); ctx.translate(x, y); ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 18; ctx.fillStyle = '#7dd3fc'; ctx.beginPath(); ctx.moveTo(3, -15); ctx.lineTo(-9, 2); ctx.lineTo(-1, 2); ctx.lineTo(-4, 15); ctx.lineTo(10, -2); ctx.lineTo(1, -2); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    function drawBug(x, y) { ctx.save(); ctx.translate(x, y); ctx.shadowColor = '#f43f5e'; ctx.shadowBlur = 16; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2.5; for (let dy of [-5, 1, 7]) { ctx.beginPath(); ctx.moveTo(-14, dy - 3); ctx.lineTo(14, dy + 3); ctx.stroke(); } ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.ellipse(0, 2, 10, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#881337'; ctx.beginPath(); ctx.arc(0, -10, 6, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+    function spawnItem() { const rand = Math.random(); let type = 'idea'; if (rand < 0.36) type = 'bug'; else if (rand < 0.52) type = 'boost'; items.push({ x: Math.random() * (width - 60) + 30, y: -30, r: 16, speed: (3.2 + Math.random() * 2.5) * speedMultiplier, type }); }
+    function updateLives() { livesEl.innerHTML = ''; for (let i = 0; i < 3; i++) { const active = i < lives; livesEl.innerHTML += `<svg width="22" height="22" viewBox="0 0 24 24" fill="${active ? '#f43f5e' : '#1e293b'}"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`; } }
+    function gameOver() { running = false; titleEl.textContent = 'СИСТЕМА УПАЛА'; descEl.textContent = `Итоговый счёт: ${score}. Попробуешь побить рекорд?`; startBtn.textContent = 'ЕЩЁ РАЗ'; overlay.style.display = 'flex'; }
+    function startGame() { score = 0; lives = 3; items = []; particles = []; speedMultiplier = 1; player.x = width / 2; player.y = height - 95; scoreEl.textContent = '0'; updateLives(); overlay.style.display = 'none'; running = true; requestAnimationFrame(loop); }
+    startBtn.addEventListener('click', startGame);
+    function loop() {
+      if (!running) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.save(); ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 18;
+      const grad = ctx.createLinearGradient(player.x - player.w / 2, 0, player.x + player.w / 2, 0);
+      grad.addColorStop(0, '#6366f1'); grad.addColorStop(0.5, '#38bdf8'); grad.addColorStop(1, '#6366f1');
+      ctx.fillStyle = grad; ctx.beginPath(); ctx.roundRect(player.x - player.w / 2, player.y, player.w, player.h, 8); ctx.fill(); ctx.restore();
+      for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.x += p.vx; p.y += p.vy; p.life -= 0.04; if (p.life <= 0) { particles.splice(i, 1); continue; } ctx.globalAlpha = p.life; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+      spawnTimer++;
+      if (spawnTimer > Math.max(22, 48 - score * 0.4)) { spawnItem(); spawnTimer = 0; }
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i]; it.y += it.speed;
+        if (it.type === 'idea') drawBulb(it.x, it.y); else if (it.type === 'boost') drawBolt(it.x, it.y); else drawBug(it.x, it.y);
+        const hitX = it.x > player.x - player.w / 2 - 10 && it.x < player.x + player.w / 2 + 10;
+        const hitY = it.y + it.r >= player.y && it.y - it.r <= player.y + player.h;
+        if (hitX && hitY) {
+          if (it.type === 'bug') { createParticles(it.x, it.y, '#f43f5e'); lives--; updateLives(); if (lives <= 0) { gameOver(); return; } }
+          else if (it.type === 'boost') { createParticles(it.x, it.y, '#38bdf8'); score += 3; }
+          else { createParticles(it.x, it.y, '#fde047'); score += 1; }
+          scoreEl.textContent = score; speedMultiplier = 1 + score * 0.015; items.splice(i, 1); continue;
+        }
+        if (it.y > height + 40) items.splice(i, 1);
+      }
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
